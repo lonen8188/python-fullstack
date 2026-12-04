@@ -37,7 +37,7 @@ export default function MemberDashboard() {
       member.name,
       member.email,
       member.phone,
-    ].map((value) => value.toLowerCase());
+    ].map((value) => (value ?? "").toLowerCase());
 
     return keywords.every((keyword) =>
       searchableValues.some((value) =>
