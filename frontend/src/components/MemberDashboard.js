@@ -25,13 +25,26 @@ export default function MemberDashboard() {
   const [formVersion, setFormVersion] = useState(0);
 
   const locked = busy || loading;
-  const keyword = search.trim().toLowerCase();
 
-  const filteredMembers = members.filter((member) =>
-    [member.name, member.email, member.phone].some(
-      (value) => value.toLowerCase().includes(keyword)
-    )
-  );
+  const keywords = search
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const filteredMembers = members.filter((member) => {
+    const searchableValues = [
+      member.name,
+      member.email,
+      member.phone,
+    ].map((value) => (value ?? "").toLowerCase());
+
+    return keywords.every((keyword) =>
+      searchableValues.some((value) =>
+        value.includes(keyword)
+      )
+    );
+  });
 
   async function handleEdit(id) {
     const member = await getMember(id);
