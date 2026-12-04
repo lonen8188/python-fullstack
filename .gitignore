@@ -1,0 +1,38 @@
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Node.js / React
+node_modules/
+build/
+dist/
+coverage/
+
+# Next.js
+.next/
+out/
+.vercel/
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Secrets and backups
+secrets/
+backups/
+
+# Logs
+*.log
+
+# Editor and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
