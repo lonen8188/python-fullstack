@@ -1,0 +1,332 @@
+# ============================================================
+# python-fullstack Docker Compose 운영 환경
+# ============================================================
+#
+# [서비스 구성]
+# proxy    : Nginx Reverse Proxy
+# frontend : Next.js Standalone
+# backend  : Gunicorn + Flask
+# db       : MariaDB
+#
+# [네트워크 구성]
+# app-network : proxy, frontend, backend
+# db-network  : backend, db
+#
+# [외부 접근 정책]
+# Nginx만 호스트의 127.0.0.1:3000에 연결한다.
+# Frontend, Backend, MariaDB는 호스트 포트를 공개하지 않는다.
+#
+# [데이터 관리]
+# MariaDB 데이터는 Compose 전용 Named Volume에 저장한다.
+# 기존 개발용 데이터베이스와 볼륨은 변경하지 않는다.
+#
+# [인증 정보 관리]
+# 비밀번호는 YAML에 직접 작성하지 않는다.
+# Docker Compose Secret 파일을 통해 전달한다.
+# ============================================================
+
+
+# Compose 프로젝트 이름을 지정한다.
+# 컨테이너, 네트워크, 볼륨 이름의 기본 접두사로 사용된다.
+name: python-fullstack
+
+
+# ============================================================
+# Services: 애플리케이션 서비스 정의
+# ============================================================
+
+services:
+
+  # ----------------------------------------------------------
+  # 1. Nginx Reverse Proxy
+  # ----------------------------------------------------------
+
+  proxy:
+
+    # Docker Hub의 공식 Nginx Alpine 이미지를 사용한다.
+    image: nginx:alpine
+
+    # 관리자가 직접 중지하지 않는 한
+    # Docker 재시작 또는 프로세스 종료 시 다시 실행한다.
+    restart: unless-stopped
+
+    # 프로젝트 및 서비스 식별용 메타데이터이다.
+    labels:
+      lab.project: python-fullstack
+      lab.role: proxy
+
+    # 호스트 127.0.0.1의 3000번 포트를
+    # Nginx 컨테이너의 80번 포트에 연결한다.
+    # VS Code SSH 포트 전달을 통해 접속한다.
+    ports:
+      - "127.0.0.1:3000:80"
+
+    # 호스트의 Nginx 설정 파일을 컨테이너에 연결한다.
+    # 읽기 전용으로 연결하여 컨테이너의 변경을 방지한다.
+    volumes:
+      - type: bind
+        source: ./nginx/default.conf
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+        bind:
+          create_host_path: false
+
+    # Nginx는 애플리케이션 네트워크에만 연결한다.
+    networks:
+      - app-network
+
+    # Frontend와 Backend의 Healthcheck가 정상 상태가 된 후
+    # Nginx를 시작하도록 초기 실행 순서를 지정한다.
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+
+    # Nginx를 경유하여 Backend API가 응답하는지 확인한다.
+    # wget이 실패하면 Healthcheck도 실패한다.
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - http://127.0.0.1/api/health
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+
+  # ----------------------------------------------------------
+  # 2. Next.js Frontend
+  # ----------------------------------------------------------
+
+  frontend:
+
+    # 빌드 결과에 부여할 이미지 이름과 태그이다.
+    image: python-fullstack-frontend:1.0.0
+
+    # frontend 디렉터리를 Build Context로 사용한다.
+    # 해당 디렉터리의 Dockerfile을 읽어 이미지를 생성한다.
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+      # Next.js 빌드 과정에서 사용하는 Backend 주소이다.
+      # backend는 Compose 내부 DNS 서비스 이름이다.
+      args:
+        BACKEND_URL: http://backend:5000
+
+    restart: unless-stopped
+
+    labels:
+      lab.project: python-fullstack
+      lab.role: frontend
+
+    # Next.js 운영 서버의 실행 환경을 지정한다.
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+
+    # 컨테이너 내부 서비스 포트를 문서화한다.
+    # 호스트에 포트를 공개하는 ports와는 다르다.
+    expose:
+      - "3000"
+
+    # Frontend는 데이터베이스 네트워크에 연결하지 않는다.
+    networks:
+      - app-network
+
+    # Healthcheck는 Frontend Dockerfile에 정의된
+    # 기존 설정을 그대로 사용한다.
+
+
+  # ----------------------------------------------------------
+  # 3. Gunicorn + Flask Backend
+  # ----------------------------------------------------------
+
+  backend:
+
+    # Secret 파일 지원 기능이 추가된 신규 이미지를 생성한다.
+    # 기존 1.0.0 이미지와 구분하기 위해 1.0.1을 사용한다.
+    image: python-fullstack-backend:1.0.1
+
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+
+    restart: unless-stopped
+
+    labels:
+      lab.project: python-fullstack
+      lab.role: backend
+
+    # Flask와 MariaDB 연결에 필요한 환경변수를 지정한다.
+    # 기존 개발용 backend/.env 파일은 사용하지 않는다.
+    environment:
+      APP_NAME: python-fullstack
+      APP_ENV: production
+      FLASK_HOST: "0.0.0.0"
+      FLASK_PORT: "5000"
+      FLASK_DEBUG: "0"
+
+      # db는 MariaDB 서비스의 내부 DNS 이름이다.
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: member_db
+      DB_USER: app_user
+
+      # 실제 비밀번호 대신 Secret 파일 경로를 전달한다.
+      # config.py의 read_db_password()에서 파일을 읽는다.
+      DB_PASSWORD_FILE: /run/secrets/mariadb_app_password
+
+    # Backend에는 앱 사용자 Secret만 연결한다.
+    # MariaDB 관리자 Secret은 연결하지 않는다.
+    secrets:
+      - mariadb_app_password
+
+    expose:
+      - "5000"
+
+    # Backend는 두 네트워크에 모두 연결한다.
+    # Nginx의 API 요청을 받고 MariaDB와 통신한다.
+    networks:
+      - app-network
+      - db-network
+
+    # MariaDB 초기화와 InnoDB 준비가 완료된 후
+    # Backend 컨테이너를 시작한다.
+    depends_on:
+      db:
+        condition: service_healthy
+
+    # Healthcheck는 Backend Dockerfile의 기존 설정을 사용한다.
+
+
+  # ----------------------------------------------------------
+  # 4. MariaDB Database
+  # ----------------------------------------------------------
+
+  db:
+
+    # 기존 개발 환경과 동일한 MariaDB 버전 계열을 사용한다.
+    image: mariadb:11.4
+
+    restart: unless-stopped
+
+    labels:
+      lab.project: python-fullstack
+      lab.role: database
+
+    environment:
+
+      # 공식 이미지의 _FILE 환경변수 기능을 사용한다.
+      # Secret 파일에서 관리자 비밀번호를 읽는다.
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/mariadb_root_password
+
+      # 신규 데이터베이스와 앱 사용자 계정을 생성한다.
+      MARIADB_DATABASE: member_db
+      MARIADB_USER: app_user
+
+      # 앱 사용자 비밀번호를 Secret 파일에서 읽는다.
+      MARIADB_PASSWORD_FILE: /run/secrets/mariadb_app_password
+
+      # root 계정의 원격 접속을 제한한다.
+      MARIADB_ROOT_HOST: localhost
+
+    # MariaDB에는 초기화에 필요한 Secret 두 개를 연결한다.
+    secrets:
+      - mariadb_root_password
+      - mariadb_app_password
+
+    # 데이터베이스 포트를 호스트에 공개하지 않는다.
+    expose:
+      - "3306"
+
+    volumes:
+
+      # MariaDB 데이터를 Compose 전용 Named Volume에 저장한다.
+      # 컨테이너가 제거되어도 볼륨을 유지하면 데이터가 보존된다.
+      - db-data:/var/lib/mysql
+
+      # 초기화 SQL 파일을 공식 이미지의 초기화 경로에 연결한다.
+      # 새로운 데이터 디렉터리를 초기화할 때 실행된다.
+      - type: bind
+        source: ./database/init
+        target: /docker-entrypoint-initdb.d
+        read_only: true
+        bind:
+          create_host_path: false
+
+    # MariaDB는 데이터베이스 전용 네트워크에만 연결한다.
+    networks:
+      - db-network
+
+    # MariaDB 공식 이미지에서 제공하는 검사 스크립트이다.
+    # 연결 가능 여부와 InnoDB 초기화 완료 여부를 검사한다.
+    healthcheck:
+      test:
+        - CMD
+        - healthcheck.sh
+        - --connect
+        - --innodb_initialized
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+
+
+# ============================================================
+# Networks: 서비스 간 통신 네트워크
+# ============================================================
+
+networks:
+
+  # Nginx, Frontend, Backend 간 HTTP 통신용 네트워크이다.
+  app-network:
+    driver: bridge
+
+  # Backend와 MariaDB 간 SQL 통신용 네트워크이다.
+  # internal: true는 이 네트워크의 외부 연결을 제한한다.
+  db-network:
+    driver: bridge
+    internal: true
+
+
+# ============================================================
+# Volumes: 데이터 영구 저장 공간
+# ============================================================
+
+volumes:
+
+  # 실제 생성 이름은 python-fullstack_db-data이다.
+  # 기존 python-fullstack-db-data 볼륨과 별개의 볼륨이다.
+  db-data:
+    driver: local
+
+
+# ============================================================
+# Secrets: 인증 정보 파일 정의
+# ============================================================
+
+secrets:
+
+  # MariaDB 관리자 비밀번호 파일이다.
+  # db 서비스에만 연결한다.
+  mariadb_root_password:
+    file: ./secrets/compose/mariadb_root_password
+
+  # 애플리케이션 사용자 비밀번호 파일이다.
+  # db와 backend 서비스에 연결한다.
+  #
+  # 호스트 파일 권한:
+  # UID 1000 / GID 10001 / mode 640
+  #
+  # 일반 Docker Compose의 파일 기반 Secret은
+  # 호스트 파일의 접근 권한을 고려해야 한다.
+  mariadb_app_password:
+    file: ./secrets/compose/mariadb_app_password
