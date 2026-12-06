@@ -1,4 +1,4 @@
-# CI 자동화 작업 이름
+# CI 및 GHCR 이미지 등록 자동화
 name: CI
 
 # 자동화 작업 실행 조건
@@ -14,9 +14,14 @@ on:
 
   workflow_dispatch:
 
-# 저장소 읽기 권한만 허용
+# 기본 권한: 저장소 읽기
 permissions:
   contents: read
+
+# 공통 환경 변수
+env:
+  REGISTRY: ghcr.io
+  IMAGE_OWNER: lonen8188
 
 # 자동화 작업 정의
 jobs:
@@ -62,6 +67,7 @@ jobs:
       - name: Check dependencies
         run: python -m pip check
 
+
   # JOB 02. 프런트엔드 검증
   frontend:
     name: Frontend validation
@@ -104,6 +110,7 @@ jobs:
       - name: Build frontend
         run: npm run build
 
+
   # JOB 03. Docker 이미지 빌드
   docker-build:
     name: Docker image build
@@ -141,3 +148,109 @@ jobs:
       # 생성된 이미지 확인
       - name: List Docker images
         run: docker image ls
+
+      # main 브랜치 Push에서만 이미지 파일 저장
+      - name: Save Docker images
+        if: >-
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/main'
+        run: |
+          BACKEND=python-fullstack-backend:1.0.1
+          FRONTEND=python-fullstack-frontend:1.0.0
+
+          docker save -o images.tar \
+            "$BACKEND" \
+            "$FRONTEND"
+
+      # 이미지 파일을 Artifact로 등록
+      - name: Upload Docker images
+        if: >-
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-images
+          path: images.tar
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+
+  # JOB 04. GHCR 이미지 자동 등록
+  publish:
+    name: Publish images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    # Docker 이미지 빌드 성공 후 실행
+    needs:
+      - docker-build
+
+    # main 브랜치 Push에서만 실행
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main'
+
+    # 이 작업에만 패키지 쓰기 권한 부여
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+
+      # 이전 Job에서 생성한 이미지 파일 다운로드
+      - name: Download Docker images
+        uses: actions/download-artifact@v4
+        with:
+          name: docker-images
+          path: .
+
+      # Docker 이미지 복원
+      - name: Load Docker images
+        run: |
+          docker load -i images.tar
+          docker image ls
+
+      # GITHUB_TOKEN을 이용한 GHCR 인증
+      - name: Login to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | \
+            docker login "$REGISTRY" \
+              -u "$GITHUB_ACTOR" \
+              --password-stdin
+
+      # GHCR 등록용 이미지 태그 생성
+      - name: Tag Docker images
+        run: |
+          BACKEND=python-fullstack-backend
+          FRONTEND=python-fullstack-frontend
+
+          TARGET="$REGISTRY/$IMAGE_OWNER"
+          VERSION="ci-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+
+          docker tag "$BACKEND:1.0.1" \
+            "$TARGET/$BACKEND:$VERSION"
+
+          docker tag "$FRONTEND:1.0.0" \
+            "$TARGET/$FRONTEND:$VERSION"
+
+          docker image ls "$TARGET/*"
+
+      # GHCR에 이미지 등록
+      - name: Push Docker images
+        run: |
+          BACKEND=python-fullstack-backend
+          FRONTEND=python-fullstack-frontend
+
+          TARGET="$REGISTRY/$IMAGE_OWNER"
+          VERSION="ci-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+
+          docker push "$TARGET/$BACKEND:$VERSION"
+          docker push "$TARGET/$FRONTEND:$VERSION"
+
+      # 작업 성공 및 실패 여부와 관계없이 인증 정리
+      - name: Logout from GHCR
+        if: always()
+        run: docker logout "$REGISTRY"
