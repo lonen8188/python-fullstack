@@ -1,0 +1,143 @@
+# CI 자동화 작업 이름
+name: CI
+
+# 자동화 작업 실행 조건
+on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+
+  pull_request:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+# 저장소 읽기 권한만 허용
+permissions:
+  contents: read
+
+# 자동화 작업 정의
+jobs:
+
+  # JOB 01. 백엔드 검증
+  backend:
+    name: Backend validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+
+      # 저장소 소스 코드 가져오기
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # Python 실행 환경 준비
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-prod.txt
+
+      # 운영 환경 패키지 설치
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements-prod.txt
+
+      # Python 소스 코드 문법 검사
+      - name: Check Python syntax
+        run: python -m compileall -q .
+
+      # 설치된 패키지 의존성 검사
+      - name: Check dependencies
+        run: python -m pip check
+
+  # JOB 02. 프런트엔드 검증
+  frontend:
+    name: Frontend validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      BACKEND_URL: http://backend:5000
+
+    steps:
+
+      # 저장소 소스 코드 가져오기
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # Node.js 실행 환경 준비
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # 프런트엔드 패키지 설치
+      - name: Install dependencies
+        run: npm ci
+
+      # 소스 코드 정적 검사
+      - name: Run ESLint
+        run: npm run lint
+
+      # 운영 환경 빌드
+      - name: Build frontend
+        run: npm run build
+
+  # JOB 03. Docker 이미지 빌드
+  docker-build:
+    name: Docker image build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    # 앞선 두 작업이 성공해야 실행
+    needs:
+      - backend
+      - frontend
+
+    steps:
+
+      # 저장소 소스 코드 가져오기
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # Docker 및 Compose 환경 확인
+      - name: Check Docker environment
+        run: |
+          docker --version
+          docker compose version
+
+      # Compose 설정 검증
+      - name: Validate Compose configuration
+        run: docker compose config -q
+
+      # 백엔드 및 프런트엔드 이미지 빌드
+      - name: Build Docker images
+        run: |
+          docker compose build backend frontend
+
+      # 생성된 이미지 확인
+      - name: List Docker images
+        run: docker image ls
