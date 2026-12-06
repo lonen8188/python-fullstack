@@ -1,0 +1,58 @@
+# GitHub Actions 자동화 작업 이름
+name: First Workflow
+
+# 자동화 작업 실행 조건
+on:
+  push:
+    branches:
+      - feature/github-actions
+
+  # GitHub 화면에서 수동 실행
+  workflow_dispatch:
+
+# 자동화 인증 토큰의 최소 권한
+permissions:
+  contents: read
+
+# 실행할 작업 정의
+jobs:
+  inspect-project:
+
+    # GitHub에서 제공하는 Ubuntu 실행 환경
+    runs-on: ubuntu-latest
+
+    # 작업 실행 순서
+    steps:
+
+      # STEP 01. 저장소 소스 코드 가져오기
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # STEP 02. Runner 실행 환경 확인
+      - name: Check runner environment
+        run: |
+          hostname
+          whoami
+          pwd
+          cat /etc/os-release
+          python3 --version
+          node --version
+          docker --version
+
+      # STEP 03. 프로젝트 구조 확인
+      - name: Check project files
+        run: |
+          ls -la
+          ls -la backend
+          ls -la frontend
+          ls -la database/init
+          ls -la nginx
+
+      # STEP 04. 필수 배포 파일 검증
+      - name: Verify required files
+        run: |
+          test -f compose.yaml
+          test -f backend/Dockerfile
+          test -f frontend/Dockerfile
+          test -f nginx/default.conf
+          echo "All required files exist."
