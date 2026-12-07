@@ -154,6 +154,7 @@ jobs:
         if: >-
           github.event_name == 'push' &&
           github.ref == 'refs/heads/main'
+
         run: |
           BACKEND=python-fullstack-backend:1.0.1
           FRONTEND=python-fullstack-frontend:1.0.0
@@ -268,11 +269,13 @@ jobs:
     needs:
       - publish
 
-    # main 브랜치에 Push된 경우에만 배포한다.
-    # 외부 Pull Request 및 feature 브랜치는 배포하지 않는다.
-    if: >-
-      github.event_name == 'push' &&
-      github.ref == 'refs/heads/main'
+    # Jenkins 실습 중 중복 자동 배포를 방지한다.
+    # 기존 자동 배포 조건은 주석으로 보존한다.
+    # if: >-
+    #   github.event_name == 'push' &&
+    #   github.ref == 'refs/heads/main'
+
+    if: ${{ false }}
 
     # 내부 Kubernetes 서버에 설치한 Runner를 사용한다.
     runs-on: [self-hosted, linux, x64, k3s-deploy]
