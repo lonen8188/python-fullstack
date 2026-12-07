@@ -1,16 +1,77 @@
 
+// ============================================================
+// layout.js
+// Next.js Root Layout(최상위 레이아웃)
+//
+// 프로젝트: python-fullstack
+// GitHub Issue: #5
+// 개발 담당자: kim8188
+// 개발 브랜치: feature/auth
+// ============================================================
+
+
+// ------------------------------------------------------------
+// 1. 전역 CSS 가져오기
+// ------------------------------------------------------------
+
+// 기존 회원관리 화면 스타일
 import "./globals.css";
 
+// 로그인, 회원가입, AI Vision 대시보드 스타일
+//
+// globals.css 이후에 불러와 인증 화면 전용 스타일을
+// 적용한다.
+import "./auth.css";
+
+
+// ------------------------------------------------------------
+// 2. Metadata(메타데이터) 설정
+// ------------------------------------------------------------
+
+// 브라우저 탭 제목과 웹서비스 설명을 설정한다.
+//
+// 기존 회원관리 시스템에서
+// AI Vision 통합 플랫폼으로 서비스 명칭을 변경한다.
+
 export const metadata = {
-  title: "회원관리 시스템 | Python Fullstack",
+
+  title: "AI Vision Platform | Python Fullstack",
+
   description:
-    "React, Next.js, Flask, MariaDB 기반 회원관리 시스템",
+    "React, Next.js, Flask, MariaDB, YOLO 기반 AI Vision 통합 서비스",
+
 };
 
+
+// ------------------------------------------------------------
+// 3. 최상위 HTML 레이아웃
+// ------------------------------------------------------------
+
+// 모든 페이지에서 공통으로 사용하는 HTML 구조이다.
+//
+// lang="ko":
+//   웹서비스 기본 언어를 한국어로 지정한다.
+//
+// children:
+//   page.js에서 반환한 화면 컴포넌트가 전달된다.
+//
+// Metadata를 사용하므로 layout.js는
+// Server Component(서버 컴포넌트)로 유지한다.
+
 export default function RootLayout({ children }) {
+
   return (
+
     <html lang="ko">
-      <body>{children}</body>
+
+      <body>
+
+        {children}
+
+      </body>
+
     </html>
+
   );
+
 }
