@@ -108,7 +108,7 @@ export default function MemberDashboard() {
             <span className="eyebrow">
               FULL STACK APPLICATION
             </span>
-            <h1>회원관리 시스템</h1>
+            <h1>AI Vision 회원관리 시스템</h1>
             <p>
               회원 정보를 등록하고 조회하며
               수정 및 삭제할 수 있습니다.
